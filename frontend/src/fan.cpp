@@ -31,6 +31,13 @@ VictusFanControl::VictusFanControl(std::shared_ptr<VictusSocketClient> client) :
 	gtk_widget_set_halign(fan2_speed_label, GTK_ALIGN_START);
 	gtk_box_append(GTK_BOX(fan_page), fan2_speed_label);
 
+	// === Always max button for HP Victus 16-s0xxx series ==========================================
+	perma_button = gtk_button_new_with_label("Force MAX (∞)");
+	gtk_box_append(GTK_BOX(fan_page), perma_button);
+
+	g_signal_connect(perma_button, "clicked",G_CALLBACK(on_perma_clicked), this);
+
+
 	update_state_label();
 	update_fan_speeds();
 
@@ -85,11 +92,25 @@ void VictusFanControl::update_fan_speeds()
 	gtk_label_set_text(GTK_LABEL(fan2_speed_label), fan2_text.c_str());
 }
 
+
 void VictusFanControl::update_state_label()
 {
 	std::string text = "Current State: " + current_state;
 
 	gtk_label_set_text(GTK_LABEL(state_label), text.c_str());
+}
+
+void VictusFanControl::send_fan_command(const std::string& cmd)
+{
+    auto future = socket_client->send_command_async(SET_FAN, cmd);
+    std::string reply = future.get();          
+    if (reply != "OK")
+        std::cerr << "EC error: " << reply << '\n';
+
+    current_state = cmd;                       // Update UI 
+    automatic_mode = (cmd == "AUTO");
+    update_state_label();
+    update_fan_mode(automatic_mode);
 }
 
 void VictusFanControl::on_toggle_clicked(GtkWidget *widget, gpointer data)
@@ -99,19 +120,65 @@ void VictusFanControl::on_toggle_clicked(GtkWidget *widget, gpointer data)
 	self->update_fan_mode(!self->automatic_mode);
 }
 
-void VictusFanControl::on_apply_clicked(GtkWidget *widget, gpointer data)
+void VictusFanControl::on_apply_clicked(GtkWidget *, gpointer data)
 {
-	VictusFanControl *self = static_cast<VictusFanControl *>(data);
+    auto self = static_cast<VictusFanControl *>(data);
 
-	std::string command = self->automatic_mode ? "AUTO" : "MAX";
+    // Firstly close if permax is enabled
+    if (self->perma_timeout_id) {
+        g_source_remove(self->perma_timeout_id);
+        self->perma_timeout_id = 0;
+        gtk_button_set_label(GTK_BUTTON(self->perma_button),
+                             "Force MAX (∞)");
+    }
 
-	auto response = self->socket_client->send_command_async(SET_FAN, command);
-	std::string response2 = response.get();
+    self->current_mode = self->automatic_mode ?
+                         FanMode::AUTO : FanMode::ONE_SHOT_MAX;
 
-	if (response2 == "OK")
-		self->current_state = command;
-	else
-		std::cerr << "Failed to change fan mode!" << response2 << std::endl;
+    self->send_fan_command(self->automatic_mode ? "AUTO" : "MAX");
+}
 
-	self->update_state_label();
+void VictusFanControl::on_perma_clicked(GtkWidget *, gpointer data)
+{
+    auto self = static_cast<VictusFanControl *>(data);
+
+    if (self->current_mode == FanMode::PERMA_MAX)
+    {
+        // --- Quit permax 
+        if (self->perma_timeout_id)
+            g_source_remove(self->perma_timeout_id);
+
+        self->perma_timeout_id = 0;
+        self->current_mode     = FanMode::AUTO;
+
+        self->send_fan_command("AUTO");
+
+        gtk_button_set_label(GTK_BUTTON(self->perma_button),
+                             "Force MAX (∞)");
+    }
+    else
+    {
+        // Enable permax
+        self->send_fan_command("MAX");
+
+        self->perma_timeout_id = g_timeout_add_seconds(
+            60,  // EC watchdog <~ 120 s
+            [](gpointer d) -> gboolean {
+                auto s = static_cast<VictusFanControl *>(d);
+                s->send_fan_command("MAX");    // reset tiemr
+                return G_SOURCE_CONTINUE;
+            },
+            self);
+
+        self->current_mode = FanMode::PERMA_MAX;
+
+        gtk_button_set_label(GTK_BUTTON(self->perma_button),
+                             "Stop PERMA MAX");
+    }
+}
+
+VictusFanControl::~VictusFanControl()
+{
+    if (perma_timeout_id)
+        g_source_remove(perma_timeout_id);
 }
