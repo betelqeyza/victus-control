@@ -6,7 +6,7 @@ executable('victus-control',
 
 install_data(
 	'victus-control.desktop',
-	install_dir: '/usr/share/applications'
+	install_dir: get_option('datadir') / 'applications'
 )
 
 install_data(
