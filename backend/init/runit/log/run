@@ -1,0 +1,6 @@
+#!/bin/sh
+# Send output to syslog (socklog) when vlogger exists (Void), otherwise discard.
+if command -v vlogger >/dev/null 2>&1; then
+	exec vlogger -t victus-backend -p daemon
+fi
+exec cat >/dev/null

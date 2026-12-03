@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+# OpenRC service for victus-backend (Artix-openrc, Gentoo, Alpine, ...)
+
+name="victus-backend"
+description="Victus Control Backend Service"
+command="/usr/bin/victus-backend"
+command_background="yes"
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/${RC_SVCNAME}.log"
+error_log="/var/log/${RC_SVCNAME}.log"
+
+depend() {
+	need localmount
+	after modules
+}

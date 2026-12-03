@@ -1,0 +1,4 @@
+option('init_system', type: 'combo',
+  choices: ['auto', 'systemd', 'runit', 'openrc', 'none'],
+  value: 'auto',
+  description: 'Init system to install the victus-backend service for (auto = detect from the build host)')
